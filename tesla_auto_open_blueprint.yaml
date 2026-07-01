@@ -1,0 +1,331 @@
+blueprint:
+  name: Generalized Tesla Arrival Garage Door Opener (With Failovers)
+  description: >
+    ## Generalized Tesla Arrival Garage Door Opener (With Failovers)
+    
+    This automation arms when you are driving your Tesla and enter an outer boundary zone, 
+    and then automatically opens the garage door cover when you get close via GPS, 
+    Wi-Fi connection, or Bluetooth BLE proxy tracking.
+    
+    ### ⚙️ Required Setup Guide
+    
+    #### 1. Zones Configuration
+    * **Outer Zone**: Create a zone in Home Assistant representing a larger radius around your house (e.g. 500-600 meters) that you enter when driving home.
+    * **Inner Zone**: Use your standard Home Assistant Home zone (usually 100 meters).
+    
+    #### 2. Companion App Setup (On your Phone)
+    For Bluetooth and GPS tracking to work accurately, configure your phone's Home Assistant Companion App:
+    * **Bluetooth Sensor**: In the app under *Settings > Companion App > Sensors*, enable the **Bluetooth Connection** sensor.
+    * **High Accuracy Mode**: In the app under *Settings > Companion App > Location*, enable **High Accuracy Mode** and configure it to turn on only when:
+      1. You are inside the **Outer Zone**
+      2. AND your phone is connected to your **Tesla's Bluetooth**
+    
+    #### 3. Helpers (Create under Settings > Devices & Services > Helpers)
+    * **Approaching Helper**: Create an `input_boolean` toggle (e.g. `input_boolean.tesla_approaching_home`) to store the arming state.
+    * **Strict Mode Helper (Optional)**: Create an `input_boolean` toggle to switch between Strict Mode (Wi-Fi/BLE triggers require a GPS tracker to be home) and Relaxed Mode (GPS entry triggers the cover directly).
+    * **Vehicle Triggers Helper (Optional)**: Create an `input_boolean` toggle to enable/disable vehicle-specific triggers (like Tesla Wi-Fi connection) while debugging.
+  domain: automation
+  input:
+    # Target Entities
+    garage_door:
+      name: Garage Door Cover
+      description: The garage door cover entity to open.
+      selector:
+        entity:
+          domain: cover
+    approaching_helper:
+      name: Approaching Helper (Boolean)
+      description: Input boolean to track if the vehicle is approaching home.
+      selector:
+        entity:
+          domain: input_boolean
+    strict_mode_helper:
+      name: Strict Mode Helper (Boolean, Optional)
+      description: Input boolean to toggle strict mode (Wi-Fi/BLE triggers only fire if a tracker is already home).
+      default: null
+      selector:
+        entity:
+          domain: input_boolean
+    vehicle_triggers_helper:
+      name: Vehicle Triggers Helper (Boolean, Optional)
+      description: Input boolean to toggle Tesla-specific trackers (like Wi-Fi ping) as triggering events.
+      default: null
+      selector:
+        entity:
+          domain: input_boolean
+
+    # Zones
+    outer_zone:
+      name: Outer Zone (Arming)
+      description: The larger zone boundary used to arm the automation (e.g. 550m radius).
+      selector:
+        entity:
+          domain: zone
+    inner_zone:
+      name: Inner Zone (Home)
+      description: The home zone boundary.
+      default: zone.home
+      selector:
+        entity:
+          domain: zone
+
+    # Tesla Details
+    tesla_tracker:
+      name: Tesla GPS Tracker (Optional)
+      description: Device tracker for the Tesla. Used for arming/triggering and strict mode check.
+      default: null
+      selector:
+        entity:
+          domain: device_tracker
+    tesla_shift_state:
+      name: Tesla Shift State Sensor (Optional)
+      description: Sensor tracking the Tesla's gear shift state (D/R/N). If omitted, gear check is skipped.
+      default: null
+      selector:
+        entity:
+          domain: sensor
+    tesla_bt_mac:
+      name: Tesla Bluetooth MAC Address
+      description: MAC Address of the Tesla's Bluetooth beacon (e.g., 0C:29:8F:78:37:E3).
+      selector:
+        text:
+
+    # User 1 Configuration
+    user1_tracker:
+      name: User 1 GPS Tracker
+      description: Device tracker for User 1's phone.
+      selector:
+        entity:
+          domain: device_tracker
+    user1_bt_sensor:
+      name: User 1 Bluetooth Connection Sensor
+      description: Sensor listing User 1's phone's connected paired Bluetooth devices.
+      selector:
+        entity:
+          domain: sensor
+    user1_wifi:
+      name: User 1 Wi-Fi Connection Sensor (Optional)
+      description: Wi-Fi connection sensor for User 1's phone.
+      default: null
+      selector:
+        entity:
+          domain: sensor
+
+    # User 2 Configuration (Optional)
+    user2_enabled_helper:
+      name: User 2 Enable Helper (Boolean, Optional)
+      description: Input boolean helper to enable User 2 tracking.
+      default: null
+      selector:
+        entity:
+          domain: input_boolean
+    user2_tracker:
+      name: User 2 GPS Tracker (Optional)
+      description: Device tracker for User 2.
+      default: null
+      selector:
+        entity:
+          domain: device_tracker
+    user2_bt_sensor:
+      name: User 2 Bluetooth Connection Sensor (Optional)
+      description: Sensor listing User 2's phone's connected paired Bluetooth devices.
+      default: null
+      selector:
+        entity:
+          domain: sensor
+
+    # Arming and Triggering Tracker Group
+    arming_trackers:
+      name: Arming GPS Trackers
+      description: List of trackers that arm the automation on entering the outer zone (e.g., User 1 phone tracker).
+      selector:
+        entity:
+          domain: device_tracker
+          multiple: true
+    triggering_trackers:
+      name: Triggering GPS Trackers (Optional)
+      description: List of trackers that trigger the garage door on entering the home zone.
+      default: []
+      selector:
+        entity:
+          domain: device_tracker
+          multiple: true
+
+    # Secondary Triggers (Wi-Fi, Bluetooth BLE Proxies, etc.)
+    secondary_triggers:
+      name: Secondary Arrival Triggers (Optional)
+      description: List of sensors (e.g. Bermuda BLE area sensors, phone Wi-Fi sensor, Tesla Wi-Fi ping sensor) that trigger arrival.
+      default: []
+      selector:
+        entity:
+          multiple: true
+    tesla_wifi_sensor:
+      name: Tesla Wi-Fi Ping Sensor (Optional)
+      description: Binary sensor tracking Tesla Wi-Fi connection.
+      default: null
+      selector:
+        entity:
+          domain: binary_sensor
+    wifi_ssids:
+      name: Home Wi-Fi SSIDs (Optional)
+      description: List of home Wi-Fi networks that trigger arrival.
+      default: []
+      selector:
+        object:
+    ble_areas:
+      name: BLE Target Areas (Optional)
+      description: List of Bermuda BLE areas (e.g. Garage, Tesla) that trigger arrival.
+      default: ["Garage", "Tesla"]
+      selector:
+        object:
+
+    # Custom Notifications
+    armed_notification:
+      name: Armed Notification Actions (Optional)
+      description: Actions to run when the automation arms (e.g. mobile notifications).
+      default: []
+      selector:
+        action:
+    opening_notification:
+      name: Opening Notification Actions (Optional)
+      description: Actions to run when the garage door is triggered.
+      default: []
+      selector:
+        action:
+
+variables:
+  approaching_helper: !input approaching_helper
+  strict_mode_helper: !input strict_mode_helper
+  vehicle_triggers_helper: !input vehicle_triggers_helper
+  tesla_bt_mac: !input tesla_bt_mac
+  tesla_shift_state: !input tesla_shift_state
+  user1_bt_sensor: !input user1_bt_sensor
+  user1_tracker: !input user1_tracker
+  user1_wifi: !input user1_wifi
+  wifi_ssids: !input wifi_ssids
+  ble_areas: !input ble_areas
+  user2_enabled_helper: !input user2_enabled_helper
+  user2_tracker: !input user2_tracker
+  user2_bt_sensor: !input user2_bt_sensor
+  tesla_tracker: !input tesla_tracker
+  tesla_wifi_sensor: !input tesla_wifi_sensor
+  garage_door: !input garage_door
+  armed_notification: !input armed_notification
+  opening_notification: !input opening_notification
+
+trigger:
+  # --- ARMING TRIGGERS (Outer Zone) ---
+  - trigger: zone
+    id: arm_event
+    entity_id: !input arming_trackers
+    zone: !input outer_zone
+    event: enter
+
+  # --- TRIGGERING TRIGGERS (Inner Zone) ---
+  - trigger: zone
+    id: trigger_gps
+    entity_id: !input triggering_trackers
+    zone: !input inner_zone
+    event: enter
+  
+  # --- TRIGGERING TRIGGERS (Wi-Fi, BLE, and Ping Connection) ---
+  - trigger: state
+    id: trigger_secondary
+    entity_id: !input secondary_triggers
+
+  # --- TIMEOUT TRIGGER ---
+  - trigger: state
+    id: disarm_timeout
+    entity_id: !input approaching_helper
+    to: "on"
+    for:
+      minutes: 10
+
+condition: []
+
+action:
+  - choose:
+      # --- ACTION 1: ARM STATE ---
+      - conditions:
+          - condition: trigger
+            id: arm_event
+          - condition: template
+            value_template: "{{ is_state(approaching_helper, 'off') }}"
+          - condition: template
+            value_template: "{{ tesla_shift_state is none or states(tesla_shift_state) in ['d', 'r', 'n', 'unknown', 'unavailable'] }}"
+          - condition: template
+            value_template: >
+              {% set user1_in_car = tesla_bt_mac in state_attr(user1_bt_sensor, 'connected_paired_devices') | default([], true) | join(',') %}
+              {% set user2_enabled = user2_enabled_helper is not none and is_state(user2_enabled_helper, 'on') %}
+              {% set user2_in_car = user2_enabled and (user2_bt_sensor is none or not has_value(user2_bt_sensor) or tesla_bt_mac in state_attr(user2_bt_sensor, 'connected_paired_devices') | default([], true) | join(',')) %}
+              {{ user1_in_car or user2_in_car }}
+        actions:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: !input approaching_helper
+          # Run custom notification action if configured
+          - choose: []
+            default: !input armed_notification
+
+      # --- ACTION 2: TRIGGER GARAGE DOOR ---
+      - conditions:
+          - condition: template
+            value_template: "{{ is_state(approaching_helper, 'on') }}"
+          - condition: template
+            value_template: "{{ is_state(garage_door, 'closed') }}"
+          # Verify connection details (SSID list, BLE areas list)
+          - condition: template
+            value_template: >
+              {% if trigger.id == 'trigger_secondary' %}
+                {% set domain = trigger.entity_id.split('.')[0] %}
+                {% if domain == 'binary_sensor' %}
+                  {{ trigger.to_state.state == 'on' }}
+                {% elif 'wifi' in trigger.entity_id or 'wi_fi' in trigger.entity_id %}
+                  {{ wifi_ssids is none or wifi_ssids | count == 0 or trigger.to_state.state in wifi_ssids }}
+                {% elif 'bermuda' in trigger.entity_id or 'ble' in trigger.entity_id %}
+                  {{ ble_areas is none or ble_areas | count == 0 or trigger.to_state.state in ble_areas }}
+                {% else %}
+                  {{ trigger.to_state.state not in ['unknown', 'unavailable'] }}
+                {% endif %}
+              {% else %}
+                {{ true }}
+              {% endif %}
+          # Check if Tesla triggers are enabled
+          - condition: template
+            value_template: >
+              {% set tesla_triggers_enabled = vehicle_triggers_helper is none or is_state(vehicle_triggers_helper, 'on') %}
+              {% set is_tesla_trigger = tesla_wifi_sensor is not none and trigger.entity_id == tesla_wifi_sensor %}
+              {{ not is_tesla_trigger or tesla_triggers_enabled }}
+          # Check strict vs relaxed mode
+          - condition: template
+            value_template: >
+              {% set strict = strict_mode_helper is not none and is_state(strict_mode_helper, 'on') %}
+              {% set user1_home = is_state(user1_tracker, 'home') %}
+              {% set user2_enabled = user2_enabled_helper is not none and is_state(user2_enabled_helper, 'on') %}
+              {% set user2_home = user2_enabled and is_state(user2_tracker, 'home') %}
+              {% set tesla_home = tesla_tracker is not none and is_state(tesla_tracker, 'home') %}
+              {% set any_home = user1_home or user2_home or tesla_home %}
+              {% if strict %}
+                {{ trigger.id == 'trigger_secondary' and any_home }}
+              {% else %}
+                {{ trigger.id in ['trigger_gps', 'trigger_secondary'] }}
+              {% endif %}
+        actions:
+          - action: cover.open_cover
+            target:
+              entity_id: !input garage_door
+          - action: input_boolean.turn_off
+            target:
+              entity_id: !input approaching_helper
+          # Run custom notification action if configured
+          - choose: []
+            default: !input opening_notification
+
+      # --- ACTION 3: TIMEOUT DISARM ---
+      - conditions:
+          - condition: trigger
+            id: disarm_timeout
+        actions:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: !input approaching_helper
